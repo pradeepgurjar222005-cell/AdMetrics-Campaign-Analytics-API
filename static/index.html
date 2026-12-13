@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AdMetrics Analytics Dashboard</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { margin: 0; padding: 24px; background: #f4f6f9; color: #1f2937; }
+    .container { max-width: 1100px; margin: auto; }
+    h1 { margin-bottom: 4px; color: #1a73e8; }
+    .subtitle { color: #5f6368; margin-bottom: 20px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .card { background: #fff; padding: 16px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .card span { font-size: 13px; color: #5f6368; }
+    .card h2 { margin: 6px 0 0; font-size: 22px; color: #111827; }
+    .box { background: #fff; padding: 18px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 22px; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+    input, select, button { padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; }
+    button { background: #1a73e8; color: #fff; border: none; cursor: pointer; font-weight: bold; }
+    button:hover { background: #1557b0; }
+    .del-btn { background: #dc2626; padding: 6px 10px; font-size: 12px; }
+    .del-btn:hover { background: #b91c1c; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; }
+    th { background: #f9fafb; }
+    .badge { padding: 3px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+    .active { background: #dcfce7; color: #166534; }
+    .paused { background: #fef3c7; color: #92400e; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>AdMetrics & Campaign Analytics</h1>
+    <p class="subtitle">REST API + SQL Analytics Dashboard | API Docs: <a href="/docs" target="_blank">/docs</a></p>
+
+    <div class="cards" id="kpiCards"></div>
+
+    <div class="box">
+      <h3>Add New Ad Campaign</h3>
+      <form id="campaignForm">
+        <input type="text" id="name" placeholder="Campaign Name" required />
+        <input type="text" id="platform" placeholder="Platform (e.g. Google Search)" required />
+        <select id="status">
+          <option value="active">Active</option>
+          <option value="paused">Paused</option>
+        </select>
+        <input type="number" id="impressions" placeholder="Impressions" min="0" required />
+        <input type="number" id="clicks" placeholder="Clicks" min="0" required />
+        <input type="number" id="conversions" placeholder="Conversions" min="0" required />
+        <input type="number" id="spend" placeholder="Spend (INR)" min="0" step="0.01" required />
+        <input type="number" id="revenue" placeholder="Revenue (INR)" min="0" step="0.01" required />
+        <button type="submit">Add Campaign</button>
+      </form>
+    </div>
+
+    <div class="box">
+      <h3>Campaign Performance</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Platform</th>
+            <th>Status</th>
+            <th>Impressions</th>
+            <th>Clicks</th>
+            <th>CTR %</th>
+            <th>CPC (₹)</th>
+            <th>ROAS</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="campaignTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const API_KEY = "demo-secret-key-2027";
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    async function loadDashboard() {
+      const [summaryRes, campaignsRes] = await Promise.all([
+        fetch("/api/analytics/summary"),
+        fetch("/api/campaigns")
+      ]);
+      const summary = await summaryRes.json();
+      const campaigns = await campaignsRes.json();
+
+      document.getElementById("kpiCards").innerHTML = `
+        <div class="card"><span>Total Campaigns</span><h2>${summary.total_campaigns}</h2></div>
+        <div class="card"><span>Total Impressions</span><h2>${summary.total_impressions.toLocaleString("en-IN")}</h2></div>
+        <div class="card"><span>Total Spend</span><h2>₹${summary.total_spend.toLocaleString("en-IN")}</h2></div>
+        <div class="card"><span>Overall CTR</span><h2>${summary.overall_ctr_percent}%</h2></div>
+        <div class="card"><span>Overall ROAS</span><h2>${summary.overall_roas}x</h2></div>
+      `;
+
+      const tbody = document.getElementById("campaignTable");
+      tbody.innerHTML = campaigns.map(c => `
+        <tr>
+          <td>${escapeHtml(c.name)}</td>
+          <td>${escapeHtml(c.platform)}</td>
+          <td><span class="badge ${c.status === "active" ? "active" : "paused"}">${escapeHtml(c.status)}</span></td>
+          <td>${c.impressions.toLocaleString("en-IN")}</td>
+          <td>${c.clicks.toLocaleString("en-IN")}</td>
+          <td>${c.ctr_percent}%</td>
+          <td>₹${c.cpc}</td>
+          <td>${c.roas}x</td>
+          <td><button class="del-btn" onclick="deleteCampaign(${c.id})">Delete</button></td>
+        </tr>
+      `).join("");
+    }
+
+    document.getElementById("campaignForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        name: document.getElementById("name").value.trim(),
+        platform: document.getElementById("platform").value.trim(),
+        status: document.getElementById("status").value,
+        impressions: Number(document.getElementById("impressions").value),
+        clicks: Number(document.getElementById("clicks").value),
+        conversions: Number(document.getElementById("conversions").value),
+        spend: Number(document.getElementById("spend").value),
+        revenue: Number(document.getElementById("revenue").value)
+      };
+
+      const res = await fetch("/api/campaigns", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": API_KEY
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.ok) {
+        e.target.reset();
+        loadDashboard();
+      } else {
+        alert("Error adding campaign. Check inputs.");
+      }
+    });
+
+    async function deleteCampaign(id) {
+      const res = await fetch(`/api/campaigns/${id}`, {
+        method: "DELETE",
+        headers: { "X-API-Key": API_KEY }
+      });
+      if (res.ok) loadDashboard();
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>
